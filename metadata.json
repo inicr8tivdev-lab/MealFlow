@@ -1,0 +1,6 @@
+{
+  "name": "Food Subscription PWA",
+  "description": "A multi-vendor food subscription platform with customer meal schedules, customizable menu catalogs, daily QR code verification, and a Paystack payment gateway simulator.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

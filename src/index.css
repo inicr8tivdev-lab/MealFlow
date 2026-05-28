@@ -1,0 +1,13 @@
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+  
+  --color-brand-green: #003B21;
+  --color-brand-lightgreen: #0B4A2D;
+  --color-brand-gold: #E5B539;
+  --color-brand-light: #F4F6F4;
+  --color-brand-accent: #F2C94C;
+}
