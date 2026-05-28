@@ -19,6 +19,7 @@ import {
   getDocs
 } from '../firebase';
 import { MenuItem, Subscription, Delivery, UserProfile } from '../types';
+import Swal from 'sweetalert2';
 import { 
   Sparkles, 
   Plus, 
@@ -41,7 +42,8 @@ import {
   HelpCircle,
   TrendingDown,
   Gift,
-  ChefHat
+  ChefHat,
+  Wallet
 } from 'lucide-react';
 
 interface VendorDashboardProps {
@@ -130,6 +132,59 @@ export default function VendorDashboard({ userProfile }: VendorDashboardProps) {
     };
   }, [userProfile.uid]);
 
+  // Vendor Payout Withdrawal Handler
+  const handleVendorWithdraw = () => {
+    Swal.fire({
+      title: 'Withdraw Partner Earnings 🏦',
+      html: `
+        <p class="text-xs text-zinc-650 mb-2 font-sans">Simulate a direct bank deposit payout request from the platform registry.</p>
+        <div class="p-3.5 bg-zinc-50 border border-zinc-150 rounded-2xl text-left space-y-1 my-3">
+          <p class="text-[9px] uppercase font-mono tracking-wider text-zinc-400 font-bold">Withdrawable Balance</p>
+          <p class="text-3xl font-mono font-black text-[#003E22]">$${(userProfile.balance || 0).toFixed(2)}</p>
+        </div>
+      `,
+      input: 'number',
+      inputPlaceholder: 'Enter amount to withdraw ($)',
+      inputAttributes: {
+        min: '10',
+        max: String(userProfile.balance || 0),
+        step: '1'
+      },
+      showCancelButton: true,
+      confirmButtonText: 'Withdraw Earnings',
+      cancelButtonText: 'Cancel',
+      confirmButtonColor: '#003E22',
+      preConfirm: (value) => {
+        const numVal = Number(value);
+        if (!value || numVal < 10) {
+          Swal.showValidationMessage('Minimum withdrawal threshold is $10.00');
+        } else if (numVal > (userProfile.balance || 0)) {
+          Swal.showValidationMessage(`Insufficient balance. Maximum withdrawable is $${(userProfile.balance || 0).toFixed(2)}`);
+        }
+        return numVal;
+      }
+    }).then(async (result) => {
+      if (result.isConfirmed) {
+        const withdrawAmount = result.value;
+        try {
+          const userRef = doc(db, 'users', userProfile.uid);
+          const currentBalance = userProfile.balance || 0;
+          await updateDoc(userRef, {
+            balance: Number((currentBalance - withdrawAmount).toFixed(2))
+          });
+          Swal.fire({
+            title: 'Withdrawal Initiated! 🎉',
+            text: `$${withdrawAmount.toFixed(2)} has been successfully wired and deposited to your linked merchant settlement account.`,
+            icon: 'success',
+            confirmButtonColor: '#003E22'
+          });
+        } catch (err) {
+          Swal.fire('Error', 'Failed to submit payout. Please check connection and retry.', 'error');
+        }
+      }
+    });
+  };
+
   // Handle adding catalog food items
   const handleAddNewFood = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -143,7 +198,12 @@ export default function VendorDashboard({ userProfile }: VendorDashboardProps) {
         const obj = JSON.parse(customGroupsText);
         parsedOptions = JSON.stringify(obj);
       } catch (err) {
-        alert("Warning: Options JSON is invalid. Falling back to empty options.");
+        Swal.fire({
+          title: 'Invalid Options JSON',
+          text: 'Warning: Diet customization Options JSON is invalid. Falling back to default empty options.',
+          icon: 'warning',
+          confirmButtonColor: '#003E22'
+        });
       }
 
       const payload: MenuItem = {
@@ -323,10 +383,29 @@ export default function VendorDashboard({ userProfile }: VendorDashboardProps) {
               <Sliders className="w-4 h-4" />
               Settlement Settings
             </button>
+            <button
+              onClick={() => setActiveTab('qr_terminal')}
+              className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-all font-medium ${
+                activeTab === 'qr_terminal'
+                  ? 'bg-white text-[#003E22] font-semibold shadow-sm'
+                  : 'text-zinc-300 hover:bg-[#0B4A2D] hover:text-white'
+              }`}
+            >
+              <QrCode className="w-4 h-4" />
+              QR Ticket Scanner
+            </button>
             <div className="pt-4 border-t border-[#0B4A2D] mt-4 space-y-1">
               <span className="text-[9px] uppercase font-mono tracking-widest text-[#FAFBF9]/40 font-bold px-4">SANDBOX DECK</span>
               <button 
-                onClick={() => alert("Partner services sandbox is fully operational. Transactions splits configured.")}
+                onClick={() => {
+                  Swal.fire({
+                    title: 'Merchant Sandbox Online',
+                    text: 'Platform services sandbox is 100% operational. Transaction split routing rules are verified active.',
+                    icon: 'success',
+                    confirmButtonText: 'Great',
+                    confirmButtonColor: '#003E22'
+                  });
+                }}
                 className="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-xs text-zinc-300 hover:bg-[#0B4A2D] hover:text-white transition-all"
               >
                 <HelpCircle className="w-4 h-4" />
@@ -350,6 +429,7 @@ export default function VendorDashboard({ userProfile }: VendorDashboardProps) {
         <div className="lg:hidden flex overflow-x-auto gap-2 pb-2 scrollbar-none border-b border-zinc-200">
           {[
             { id: 'dashboard', name: 'Overview' },
+            { id: 'qr_terminal', name: 'QR Scanner' },
             { id: 'menu', name: 'Publish Menu' },
             { id: 'deliveries', name: 'Dispatch Logs' },
             { id: 'settings', name: 'Settlement' }
@@ -406,15 +486,26 @@ export default function VendorDashboard({ userProfile }: VendorDashboardProps) {
             </div>
           </div>
 
-          <div className="p-6 bg-white border border-zinc-200 rounded-2xl shadow-xs flex items-center justify-between">
-            <div className="space-y-1">
-              <span className="text-zinc-400 block text-[10px] uppercase font-mono tracking-wider font-bold">Ledger Balance</span>
-              <p className="text-2.5xl font-mono font-black text-neutral-900">${(userProfile.balance || 0).toFixed(2)}</p>
-              <span className="text-[10px] text-zinc-400 block font-sans">Available for immediate withdrawal</span>
+          <div className="p-6 bg-[#121A26] text-white border border-[#212E3F] rounded-2xl shadow-lg flex flex-col justify-between space-y-3 relative overflow-hidden">
+            <div className="absolute right-0 top-0 w-24 h-24 bg-[#42CA29]/5 rounded-full blur-xl pointer-events-none" />
+            <div className="flex items-center justify-between">
+              <div className="space-y-1">
+                <span className="text-zinc-400 block text-[10px] uppercase font-mono tracking-wider font-bold">Ledger Balance</span>
+                <p className="text-2.5xl font-mono font-black text-[#42CA29]">${(userProfile.balance || 0).toFixed(2)}</p>
+                <span className="text-[10px] text-zinc-400 block font-sans">Available for instant settlement</span>
+              </div>
+              <div className="w-11 h-11 bg-emerald-500/10 text-emerald-400 rounded-full flex items-center justify-center shrink-0">
+                <Wallet className="w-5 h-5" />
+              </div>
             </div>
-            <div className="w-11 h-11 bg-brand-lightgreen/10 text-brand-green rounded-full flex items-center justify-center">
-              <DollarSign className="w-5 h-5" />
-            </div>
+            
+            <button 
+              onClick={handleVendorWithdraw}
+              disabled={(userProfile.balance || 0) < 10}
+              className="w-full py-2 bg-[#003E22] hover:bg-[#0B4A2D] text-white text-[11px] font-sans font-extrabold tracking-wider uppercase rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-md disabled:bg-zinc-800 disabled:text-zinc-500 disabled:cursor-not-allowed"
+            >
+              Withdraw Payout
+            </button>
           </div>
 
           <div className="p-6 bg-white border border-zinc-200 rounded-2xl shadow-xs flex items-center justify-between">
@@ -722,6 +813,306 @@ export default function VendorDashboard({ userProfile }: VendorDashboardProps) {
                   Our sandbox payment infrastructure leverages strict dynamic split routing. When standard consumers subscribe on-pwa, payouts are deposited directly to your Vendor Ledger balance instantly!
                 </p>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 5: QR TICKET SCANNER & MEAL REDEMPTION TERMINAL */}
+        {activeTab === 'qr_terminal' && (
+          <div className="space-y-6">
+            <div>
+              <h2 className="text-2.5xl font-sans font-black tracking-tight text-neutral-900 flex items-center gap-2">
+                <QrCode className="w-8 h-8 text-[#003E22]" />
+                Kitchen Gourmet QR Scan Checkout Terminal
+              </h2>
+              <p className="text-zinc-500 text-sm">Scan customer ticket barcodes or simulate diner handoffs here. Ticking a meal instantly decreases their MealPass ticket balance and registers a custom delivery claim.</p>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              
+              {/* Left Column: QR Lookup Console */}
+              <div className="lg:col-span-5 space-y-6">
+                <div className="bg-white border border-zinc-200 rounded-3xl p-6 shadow-xs space-y-5 text-left">
+                  <div className="flex items-center gap-2 border-b border-zinc-100 pb-3">
+                    <Scan className="w-4 h-4 text-emerald-600 animate-pulse" />
+                    <span className="font-sans font-bold text-neutral-800 text-sm">QR Laser Reader Simulator</span>
+                  </div>
+
+                  <p className="text-zinc-500 text-xs leading-relaxed">
+                    Paste standard QR payload signature (e.g. <code>CLAIMSUB:sub_id:cust_id:time</code>) to load the subscriber's physical digital ticket in real time.
+                  </p>
+
+                  <div className="space-y-3">
+                    <div className="space-y-1">
+                      <label className="text-[9px] uppercase font-mono tracking-widest text-zinc-400 block font-bold">QR Payload String</label>
+                      <input
+                        type="text"
+                        value={manualQrCode}
+                        onChange={(e) => setManualQrCode(e.target.value)}
+                        placeholder="e.g. CLAIMSUB:sub_1234:cust_5678:now"
+                        className="w-full px-3 py-2 border border-zinc-200 rounded-xl text-xs font-mono focus:outline-none focus:border-brand-green bg-zinc-50"
+                      />
+                    </div>
+
+                    <button
+                      onClick={async () => {
+                        if (!manualQrCode.trim()) {
+                          Swal.fire({
+                            title: 'Input Required',
+                            text: 'Please paste a valid QR signature first!',
+                            icon: 'warning',
+                            confirmButtonColor: '#003E22'
+                          });
+                          return;
+                        }
+                        const segs = manualQrCode.trim().split(':');
+                        if (segs[0] !== 'CLAIMSUB' || segs.length < 2) {
+                          Swal.fire({
+                            title: 'Unrecognized Format',
+                            text: 'The code scanned is not a valid MealPass ticket signature.',
+                            icon: 'error',
+                            confirmButtonColor: '#EF4444'
+                          });
+                          return;
+                        }
+                        const targetSubId = segs[1];
+                        const matchedSub = vendorSubscriptions.find(s => s.id === targetSubId);
+                        if (!matchedSub) {
+                          Swal.fire({
+                            title: 'Ticket Not Found',
+                            text: 'This subscription is either invalid or belongs to another Kitchen Partner workspace.',
+                            icon: 'error',
+                            confirmButtonColor: '#EF4444'
+                          });
+                          return;
+                        }
+                        
+                        // Set manualQrCode and load detail view
+                        Swal.fire({
+                          title: 'Ticket Loaded!',
+                          text: `Successfully initialized scan for ${matchedSub.customerName}.`,
+                          icon: 'success',
+                          timer: 1500,
+                          showConfirmButton: false
+                        });
+                      }}
+                      className="w-full py-2.5 bg-[#003E22] hover:bg-[#0B4A2D] text-white rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Check className="w-4 h-4 text-brand-gold" />
+                      De-code Scan Signature
+                    </button>
+                  </div>
+                </div>
+
+                {/* Quick Interactive Selector */}
+                <div className="bg-[#F8FAF7] border border-zinc-200 rounded-3xl p-6 text-left space-y-3">
+                  <h4 className="font-mono text-[10px] uppercase tracking-widest text-[#003E22] font-black">Simulator: Click Active diner to scan</h4>
+                  <p className="text-zinc-500 text-xs">Simulate physical diner counter arrivals. Select an active subscriber below to immediately load and scan their ticket QR Code:</p>
+                  
+                  {vendorSubscriptions.filter(s => s.status === 'active').length === 0 ? (
+                    <p className="text-zinc-400 text-xs italic py-2">No active customer subscriptions currently found in this kitchen.</p>
+                  ) : (
+                    <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                      {vendorSubscriptions.filter(s => s.status === 'active').map(sub => (
+                        <button
+                          key={sub.id}
+                          onClick={() => {
+                            setManualQrCode(`CLAIMSUB:${sub.id}:${sub.customerId}:${Date.now()}`);
+                          }}
+                          className="w-full p-2.5 bg-white border border-zinc-200 hover:border-[#003E22] rounded-xl flex items-center justify-between text-left transition-all group"
+                        >
+                          <div className="space-y-0.5">
+                            <span className="text-xs font-bold text-neutral-800 block group-hover:text-[#003E22]">{sub.customerName}</span>
+                            <span className="text-[9px] text-zinc-400 font-mono block">{sub.menuItemName}</span>
+                          </div>
+                          <div className="text-right">
+                            <span className="text-[10px] font-mono bg-zinc-100 px-2 py-0.5 rounded-full text-zinc-650 font-bold block">
+                              {(sub.mealsRemaining !== undefined ? sub.mealsRemaining : (sub.planDuration === '30_days' ? 30 : 14))} Left
+                            </span>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Right Column: Subscriber Ticket Details and Live Ticker */}
+              <div className="lg:col-span-7">
+                {(() => {
+                  const currentSubId = manualQrCode.trim().split(':')[1];
+                  const activeLoadedSub = vendorSubscriptions.find(s => s.id === currentSubId);
+
+                  if (!activeLoadedSub) {
+                    return (
+                      <div className="bg-white border border-dashed border-zinc-200 rounded-3xl p-12 text-center h-full flex flex-col items-center justify-center space-y-3">
+                        <div className="w-16 h-16 bg-[#003E22]/5 rounded-full flex items-center justify-center text-[#003E22]">
+                          <QrCode className="w-8 h-8" />
+                        </div>
+                        <h4 className="font-sans font-bold text-neutral-800">No scanner payload loaded</h4>
+                        <p className="text-zinc-455 text-xs max-w-sm">Please insert a signed barcode payload in the reader console, or click on any of the active sandbox diner presets in the simulator panel to the left.</p>
+                      </div>
+                    );
+                  }
+
+                  const subMealsLeft = activeLoadedSub.mealsRemaining !== undefined ? activeLoadedSub.mealsRemaining : (activeLoadedSub.planDuration === '30_days' ? 30 : 14);
+                  const subTotalMeals = activeLoadedSub.totalMeals !== undefined ? activeLoadedSub.totalMeals : (activeLoadedSub.planDuration === '30_days' ? 30 : 14);
+                  const progressPct = ((subMealsLeft / Math.max(subTotalMeals, 1)) * 100).toFixed(0);
+
+                  return (
+                    <div className="bg-white border border-zinc-200 rounded-3xl p-6 md:p-8 text-left space-y-6 shadow-xs">
+                      <div className="flex justify-between items-start gap-4 pb-4 border-b border-zinc-100">
+                        <div className="space-y-1">
+                          <span className="px-2 py-0.5 bg-[#E5B539]/20 text-[#856404] font-mono font-bold rounded-full text-[9px] uppercase tracking-wider">
+                            Realtime Active Pass
+                          </span>
+                          <h3 className="text-2xl font-sans font-black text-neutral-900">{activeLoadedSub.customerName}</h3>
+                          <p className="text-zinc-400 text-xs">{activeLoadedSub.customerEmail}</p>
+                        </div>
+                        
+                        <div className="text-right">
+                          <span className="text-xs uppercase font-mono tracking-widest text-[#003E22] font-black block">Ticket Pass ID</span>
+                          <span className="font-mono text-xs font-bold text-neutral-500">{activeLoadedSub.id}</span>
+                        </div>
+                      </div>
+
+                      {/* Dish Details */}
+                      <div className="bg-[#FAFBF9] border border-zinc-150 rounded-2xl p-4 flex justify-between items-center">
+                        <div className="space-y-1">
+                          <span className="text-[9px] uppercase font-mono tracking-widest text-zinc-400 font-bold block">Subscriber Selected Recipe</span>
+                          <p className="text-sm font-sans font-extrabold text-[#003E22]">{activeLoadedSub.menuItemName}</p>
+                          <span className="text-[10px] text-zinc-500 font-sans block mt-1">
+                            Chef note: Cook according to customizations. Refer to main logs for custom groups.
+                          </span>
+                        </div>
+                        <div className="bg-emerald-50 border border-emerald-100 rounded-xl px-2.5 py-1 text-center shrink-0">
+                          <span className="text-[9px] uppercase font-mono text-emerald-800 font-bold block">Price Rate</span>
+                          <span className="text-xs font-mono font-black text-emerald-800">${activeLoadedSub.price.toFixed(2)} / Day</span>
+                        </div>
+                      </div>
+
+                      {/* Visual Progress Ticket Balance */}
+                      <div className="space-y-3 pb-2">
+                        <div className="flex justify-between items-baseline">
+                          <span className="text-xs font-bold text-neutral-800">Remaining MealPass Balance</span>
+                          <div className="space-x-1 font-mono">
+                            <span className="text-2.5xl font-black text-[#003E22]">{subMealsLeft}</span>
+                            <span className="text-zinc-400 font-bold">/</span>
+                            <span className="text-zinc-500">{subTotalMeals}</span>
+                            <span className="text-zinc-400 text-[10px] uppercase font-bold ml-1">Meals left</span>
+                          </div>
+                        </div>
+
+                        {/* Visual Progress Bar */}
+                        <div className="w-full h-3 bg-zinc-100 rounded-full overflow-hidden border border-zinc-200">
+                          <div 
+                            className="h-full bg-emerald-600 transition-all duration-500 rounded-full"
+                            style={{ width: `${progressPct}%` }}
+                          />
+                        </div>
+
+                        <div className="flex justify-between text-[10px] text-zinc-400">
+                          <span>Empty</span>
+                          <span>{progressPct}% meals remaining</span>
+                          <span>Full Pass ({subTotalMeals})</span>
+                        </div>
+                      </div>
+
+                      {/* Tick off section */}
+                      <div className="pt-4 border-t border-zinc-100 flex flex-col sm:flex-row items-center justify-between gap-4 bg-[#EDF3ED]/50 p-4 rounded-2xl border border-dashed border-[#CFDFCF]">
+                        <div className="text-left space-y-1">
+                          <span className="text-xs font-extrabold text-neutral-800 block">Deduct & log 1 meal?</span>
+                          <p className="text-[10px] text-zinc-500 leading-normal max-w-sm">Ticking will immediately reduce 1 meal from this ticket, credit balance ledger, and generate a secure delivery handover stamp.</p>
+                        </div>
+
+                        <button
+                          onClick={async () => {
+                            if (subMealsLeft <= 0) {
+                              Swal.fire({
+                                title: 'Ticket Exhausted!',
+                                text: 'This subscriber has utilized 100% of their meal pass limits. No meals left to tick!',
+                                icon: 'error',
+                                confirmButtonColor: '#EF4444'
+                              });
+                              return;
+                            }
+
+                            const modalConfirm = await Swal.fire({
+                              title: 'Tick Daily Meal? 🍽️',
+                              text: `Confirm serving 1 fresh daily meal off ${activeLoadedSub.customerName}'s active ticket?`,
+                              icon: 'question',
+                              showCancelButton: true,
+                              confirmButtonColor: '#003E22',
+                              cancelButtonColor: '#EF4444',
+                              confirmButtonText: 'Yes, Deduct Ticket!'
+                            });
+
+                            if (!modalConfirm.isConfirmed) return;
+
+                            try {
+                              // 1. Decrement sub meals Remaining
+                              const nextMealsRemaining = subMealsLeft - 1;
+                              const isCompletedNow = nextMealsRemaining <= 0;
+                              const subRef = doc(db, 'subscriptions', activeLoadedSub.id);
+                              await updateDoc(subRef, {
+                                mealsRemaining: nextMealsRemaining,
+                                status: isCompletedNow ? 'completed' : 'active'
+                              });
+
+                              // 2. Generate deliveries receipt stamp
+                              const newDelId = 'del_' + Math.random().toString(36).substring(2, 11);
+                              const payloadDelivery = {
+                                id: newDelId,
+                                subscriptionId: activeLoadedSub.id,
+                                customerId: activeLoadedSub.customerId,
+                                customerName: activeLoadedSub.customerName,
+                                vendorId: userProfile.uid,
+                                vendorName: userProfile.restaurantName || userProfile.name,
+                                menuItemName: activeLoadedSub.menuItemName,
+                                date: new Date().toISOString().split('T')[0],
+                                status: 'delivered',
+                                notes: 'Electronically Ticked via Kitchen QR Terminal Scanner',
+                                verifiedByVendorAt: new Date().toISOString(),
+                                createdAt: new Date().toISOString()
+                              };
+
+                              await setDoc(doc(db, 'deliveries', newDelId), payloadDelivery);
+
+                              // Success Swal
+                              Swal.fire({
+                                title: 'Ticket Meal Checked! 🎉',
+                                text: `${activeLoadedSub.customerName}'s ticket successfully updated. Remaining: ${nextMealsRemaining} meals.`,
+                                icon: 'success',
+                                confirmButtonColor: '#003E22'
+                              });
+
+                              // Clean out Scanner if exhausted, or keep loaded
+                              if (isCompletedNow) {
+                                setManualQrCode('');
+                              }
+
+                            } catch (err) {
+                              Swal.fire({
+                                title: 'Update Failed',
+                                text: 'Access restricted or database connection issue.',
+                                icon: 'error',
+                                confirmButtonColor: '#EF4444'
+                              });
+                              handleFirestoreError(err, OperationType.UPDATE, `subscriptions/${activeLoadedSub.id}`);
+                            }
+                          }}
+                          className="px-6 py-2.5 bg-[#003E22] hover:bg-[#0B4A2D] text-white rounded-xl text-xs font-black shadow-md shrink-0 transition-all flex items-center justify-center gap-1.5 cursor-pointer font-sans"
+                        >
+                          <Check className="w-3.5 h-3.5 text-brand-gold font-bold" />
+                          Tick Pass Daily Meal
+                        </button>
+                      </div>
+
+                    </div>
+                  );
+                })()}
+              </div>
+
             </div>
           </div>
         )}

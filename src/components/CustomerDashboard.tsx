@@ -20,6 +20,7 @@ import {
 } from '../firebase';
 import { MenuItem, Subscription, Delivery, UserProfile } from '../types';
 import QRCode from './QRCode';
+import Swal from 'sweetalert2';
 import { 
   Clock, 
   Sparkles, 
@@ -44,7 +45,11 @@ import {
   HelpCircle, 
   Settings, 
   Users, 
-  HeartHandshake
+  HeartHandshake,
+  Wallet,
+  PiggyBank,
+  ArrowDownRight,
+  ArrowUpRight
 } from 'lucide-react';
 
 interface CustomerDashboardProps {
@@ -75,6 +80,7 @@ export default function CustomerDashboard({ userProfile }: CustomerDashboardProp
   const [cardExpiry, setCardExpiry] = useState('');
   const [cardCvv, setCardCvv] = useState('');
   const [paymentSuccessRef, setPaymentSuccessRef] = useState<string | null>(null);
+  const [paymentMethod, setPaymentMethod] = useState<'wallet' | 'card'>('wallet');
 
   // Active user records
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
@@ -135,6 +141,97 @@ export default function CustomerDashboard({ userProfile }: CustomerDashboardProp
     };
   }, [userProfile.uid]);
 
+  // Wallet Deposit and Withdrawal Handlers
+  const handleWalletDeposit = () => {
+    Swal.fire({
+      title: 'Deposit Funds 💳',
+      text: 'Enter deposit amount below to instantly sync with your secured MealPass payment wallet:',
+      input: 'number',
+      inputPlaceholder: 'Amount in USD ($)',
+      inputAttributes: {
+        min: '5',
+        max: '1000',
+        step: '1'
+      },
+      inputValue: '50',
+      showCancelButton: true,
+      confirmButtonText: 'Secure Deposit',
+      cancelButtonText: 'Cancel',
+      confirmButtonColor: '#003E22',
+      preConfirm: (value) => {
+        if (!value || Number(value) < 5) {
+          Swal.showValidationMessage('Minimum deposit amount is $5.00');
+        }
+        return Number(value);
+      }
+    }).then(async (result) => {
+      if (result.isConfirmed) {
+        const depositAmount = result.value;
+        try {
+          const userRef = doc(db, 'users', userProfile.uid);
+          const currentBalance = userProfile.balance || 0;
+          await updateDoc(userRef, {
+            balance: Number((currentBalance + depositAmount).toFixed(2))
+          });
+          Swal.fire({
+            title: 'Deposit Successful! 🎉',
+            text: `$${depositAmount.toFixed(2)} has been successfully loaded into your MealPass Wallet.`,
+            icon: 'success',
+            confirmButtonColor: '#003E22'
+          });
+        } catch (err) {
+          Swal.fire('Error', 'Failed to process deposit. Please try again.', 'error');
+        }
+      }
+    });
+  };
+
+  const handleWalletWithdraw = () => {
+    Swal.fire({
+      title: 'Withdraw Funds 🏦',
+      text: 'Enter the amount you wish to withdraw to your bank account:',
+      input: 'number',
+      inputPlaceholder: 'Amount in USD ($)',
+      inputAttributes: {
+        min: '10',
+        max: String(userProfile.balance || 0),
+        step: '1'
+      },
+      showCancelButton: true,
+      confirmButtonText: 'Withdraw Funds',
+      cancelButtonText: 'Cancel',
+      confirmButtonColor: '#003E22',
+      preConfirm: (value) => {
+        const numVal = Number(value);
+        if (!value || numVal < 10) {
+          Swal.showValidationMessage('Minimum withdrawal amount is $10.00');
+        } else if (numVal > (userProfile.balance || 0)) {
+          Swal.showValidationMessage(`Insufficient balance. Maximum withdrawable is $${(userProfile.balance || 0).toFixed(2)}`);
+        }
+        return numVal;
+      }
+    }).then(async (result) => {
+      if (result.isConfirmed) {
+        const withdrawAmount = result.value;
+        try {
+          const userRef = doc(db, 'users', userProfile.uid);
+          const currentBalance = userProfile.balance || 0;
+          await updateDoc(userRef, {
+            balance: Number((currentBalance - withdrawAmount).toFixed(2))
+          });
+          Swal.fire({
+            title: 'Withdrawal Initiated! 🏦',
+            text: `$${withdrawAmount.toFixed(2)} has been successfully transferred to your verified bank account.`,
+            icon: 'success',
+            confirmButtonColor: '#003E22'
+          });
+        } catch (err) {
+          Swal.fire('Error', 'Failed to process withdrawal. Please try again.', 'error');
+        }
+      }
+    });
+  };
+
   // Adjust customization costs
   const openCustomization = (food: MenuItem) => {
     setActiveCustomizingFood(food);
@@ -174,7 +271,7 @@ export default function CustomerDashboard({ userProfile }: CustomerDashboardProp
     return customizationTotal * daysMultiplier;
   };
 
-  // Perform split transaction checkout via Paystack simulation sandbox
+  // Perform split transaction checkout via Paystack simulation sandbox or MealPass Secure Wallet
   const handlePaystackCheckoutSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeCustomizingFood) return;
@@ -189,9 +286,38 @@ export default function CustomerDashboard({ userProfile }: CustomerDashboardProp
       const commissionDollars = Number((totalCost * commissionRate).toFixed(2));
       const vendorDollars = Number((totalCost - commissionDollars).toFixed(2));
 
-      await new Promise((resolve) => setTimeout(resolve, 2000));
+      // 0. Deduct wallet if wallet is selected
+      if (paymentMethod === 'wallet') {
+        const userBalance = userProfile.balance || 0;
+        if (userBalance < totalCost) {
+          setCheckoutProcessing(false);
+          Swal.fire({
+            title: 'Insufficient Balance!',
+            text: `Your wallet balance is $${userBalance.toFixed(2)}, but this checkout requires $${totalCost.toFixed(2)}. Please load funds.`,
+            icon: 'error',
+            showCancelButton: true,
+            confirmButtonText: 'Deposit $50 Now',
+            cancelButtonText: 'Cancel',
+            confirmButtonColor: '#003E22'
+          }).then((res) => {
+            if (res.isConfirmed) {
+              handleWalletDeposit();
+            }
+          });
+          return;
+        }
 
-      const paystackRef = 'PSTK_' + Math.random().toString(36).substring(2, 11).toUpperCase();
+        const customerRef = doc(db, 'users', userProfile.uid);
+        await updateDoc(customerRef, {
+          balance: Number((userBalance - totalCost).toFixed(2))
+        });
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+
+      const paystackRef = paymentMethod === 'wallet' 
+        ? 'WLLT_' + Math.random().toString(36).substring(2, 11).toUpperCase()
+        : 'PSTK_' + Math.random().toString(36).substring(2, 11).toUpperCase();
       const newSubId = 'sub_' + Math.random().toString(36).substring(2, 11);
       const subQrSecret = `CLAIMSUB:${newSubId}:${userProfile.uid}:${Date.now()}`;
 
@@ -213,6 +339,8 @@ export default function CustomerDashboard({ userProfile }: CustomerDashboardProp
         menuItemName: activeCustomizingFood.name,
         price: pricePerDay,
         planDuration: duration,
+        totalMeals: duration === '30_days' ? 30 : 14,
+        mealsRemaining: duration === '30_days' ? 30 : 14,
         totalPaid: totalCost,
         commissionAmount: commissionDollars,
         vendorPayout: vendorDollars,
@@ -305,7 +433,12 @@ export default function CustomerDashboard({ userProfile }: CustomerDashboardProp
   const activeSub = subscriptions.find(s => s.status === 'active');
   const planTitle = activeSub ? activeSub.menuItemName : "Premium Meal Plan";
   const planDurationFormatted = activeSub ? (activeSub.planDuration === '30_days' ? "30 Days Plan" : "14 Days Plan") : "Premium Plan";
-  const mealsCountRemaining = activeSub ? (activeSub.planDuration === '30_days' ? "22 / 30" : "11 / 14") : "22 / 30";
+  
+  const mealsRemaining = activeSub ? (activeSub.mealsRemaining !== undefined ? activeSub.mealsRemaining : (activeSub.planDuration === '30_days' ? 30 : 14)) : 0;
+  const totalMeals = activeSub ? (activeSub.totalMeals !== undefined ? activeSub.totalMeals : (activeSub.planDuration === '30_days' ? 30 : 14)) : 30;
+  const mealsCountRemaining = activeSub ? `${mealsRemaining} / ${totalMeals}` : "0 / 0";
+  const mealsProgressPct = ((mealsRemaining / Math.max(totalMeals, 1)) * 100).toFixed(0);
+
   const fallbackEndDate = activeSub ? activeSub.endDate : "May 24, 2026";
   const basePriceText = activeSub ? `$${activeSub.price.toFixed(2)}` : "$16.00";
 
@@ -396,7 +529,15 @@ export default function CustomerDashboard({ userProfile }: CustomerDashboardProp
                 Settings
               </button>
               <button 
-                onClick={() => alert("Sandbox support active: 24/7 mock simulation active on Paystack split logs.")}
+                onClick={() => {
+                  Swal.fire({
+                    title: 'MealPass Security',
+                    text: 'Sandbox context active: secure mock transaction simulation logging is managed 24/7 on Paystack split logs.',
+                    icon: 'info',
+                    confirmButtonText: 'Understood',
+                    confirmButtonColor: '#003E22'
+                  });
+                }}
                 className="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-xs text-zinc-300 hover:bg-[#0B4A2D] hover:text-white transition-all"
               >
                 <HelpCircle className="w-4 h-4" />
@@ -412,7 +553,27 @@ export default function CustomerDashboard({ userProfile }: CustomerDashboardProp
           <h4 className="text-xs font-bold text-white leading-tight">Refer a friend</h4>
           <p className="text-[10px] text-zinc-300 leading-normal mt-1">Get $20 credit for each local gourmet referral.</p>
           <button
-            onClick={() => alert("Your unique MealPass referral link: https://mealpass.com/refer/" + userProfile.uid)}
+            onClick={() => {
+              Swal.fire({
+                title: 'Your Referral Link! 🎉',
+                html: `
+                  <p class="text-xs text-zinc-600 mb-2">Share this code with your friends to get $20 of credit each!</p>
+                  <input class="w-full px-3 py-2 border border-zinc-250 rounded-lg text-xs font-mono bg-zinc-50 select-all" value="https://mealpass.com/refer/${userProfile.uid}" readonly />
+                `,
+                icon: 'success',
+                confirmButtonText: 'Copy Link',
+                confirmButtonColor: '#003E22'
+              }).then(() => {
+                navigator.clipboard.writeText(`https://mealpass.com/refer/${userProfile.uid}`);
+                Swal.fire({
+                  title: 'Copied!',
+                  text: 'Copied referral link to clipboard.',
+                  icon: 'success',
+                  timer: 1500,
+                  showConfirmButton: false
+                });
+              });
+            }}
             className="w-full mt-3 bg-[#E5B539] hover:bg-[#F2C94C] text-[#003E22] py-2 rounded-xl text-[11px] font-sans font-extrabold transition-all"
           >
             Refer Now
@@ -494,7 +655,7 @@ export default function CustomerDashboard({ userProfile }: CustomerDashboardProp
                     <div className="w-full h-2.5 bg-[#0B4A2D] rounded-full overflow-hidden">
                       <div 
                         className="h-full bg-[#E5B539] transition-all duration-500" 
-                        style={{ width: activeSub ? '75%' : '0%' }}
+                        style={{ width: activeSub ? `${mealsProgressPct}%` : '0%' }}
                       />
                     </div>
                   </div>
@@ -503,9 +664,9 @@ export default function CustomerDashboard({ userProfile }: CustomerDashboardProp
                 <div className="bg-[#0B4A2D]/80 border border-[#165D3C] px-5 py-3 rounded-2xl flex flex-col items-center justify-center shrink-0">
                   <span className="text-[10px] uppercase font-mono tracking-wider text-zinc-400 font-medium">Remaining</span>
                   <span className="text-3xl font-mono font-black text-brand-gold">
-                    {activeSub ? (activeSub.planDuration === '30_days' ? '22' : '11') : '0'}
+                    {mealsRemaining}
                   </span>
-                  <span className="text-[9px] text-[#FAFBF9] font-sans font-bold">Days Left</span>
+                  <span className="text-[9px] text-[#FAFBF9] font-sans font-bold">Meals Left</span>
                 </div>
               </div>
             </div>
@@ -539,7 +700,27 @@ export default function CustomerDashboard({ userProfile }: CustomerDashboardProp
               </button>
 
               <button 
-                onClick={() => alert("Plan paused for sandbox simulation term. Tap again to resume details.")}
+                onClick={() => {
+                  Swal.fire({
+                    title: 'Pause MealPass Plan?',
+                    text: 'Taking a breaks will pause your recurring daily deliveries. You can resume anytime instantly!',
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonText: 'Yes, Pause Plan',
+                    cancelButtonText: 'No, Keep Active',
+                    confirmButtonColor: '#D32F2F',
+                    cancelButtonColor: '#003E22'
+                  }).then((result) => {
+                    if (result.isConfirmed) {
+                      Swal.fire({
+                        title: 'Paused Successfully!',
+                        text: 'Your plan is put on hold. Resume anytime with a single tap.',
+                        icon: 'success',
+                        confirmButtonColor: '#003E22'
+                      });
+                    }
+                  });
+                }}
                 className="bg-white border border-zinc-200 hover:border-[#003E22] p-4.5 rounded-2xl text-left shadow-xs transition-all flex flex-col justify-between h-28 group"
               >
                 <div className="w-9 h-9 bg-brand-lightgreen/10 rounded-xl flex items-center justify-center text-brand-green">
@@ -683,6 +864,37 @@ export default function CustomerDashboard({ userProfile }: CustomerDashboardProp
 
               {/* Right Bento: Side statistics & loyalty points (3 cols) */}
               <div className="lg:col-span-3 space-y-6">
+
+                {/* Secure MealPass Wallet Widget */}
+                <div className="bg-[#121A26] border border-[#212E3F] text-white rounded-3xl p-6 shadow-xl relative overflow-hidden space-y-4">
+                  <div className="absolute right-0 top-0 w-32 h-32 bg-[#42CA29]/10 rounded-full blur-2xl pointer-events-none" />
+                  <div className="flex justify-between items-center bg-transparent">
+                    <span className="text-[9px] uppercase font-mono tracking-widest bg-emerald-500/20 text-emerald-400 px-2.5 py-0.5 rounded-full font-black">SECURE WALLET</span>
+                    <Wallet className="w-4 h-4 text-emerald-400" />
+                  </div>
+                  
+                  <div className="space-y-0.5">
+                    <span className="text-zinc-400 text-[9px] uppercase font-mono tracking-wider block font-bold">Wallet Balance</span>
+                    <div className="flex items-baseline gap-1">
+                      <span className="text-3.5xl font-mono font-black text-[#42CA29]">${(userProfile.balance !== undefined ? userProfile.balance : 150.00).toFixed(2)}</span>
+                    </div>
+                  </div>
+                  
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <button 
+                      onClick={handleWalletDeposit}
+                      className="bg-emerald-600 hover:bg-emerald-500 text-white py-2 rounded-xl text-[10px] font-extrabold tracking-wide uppercase font-sans transition-all flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      Deposit
+                    </button>
+                    <button 
+                      onClick={handleWalletWithdraw}
+                      className="bg-zinc-850 hover:bg-zinc-800 text-zinc-300 py-2 rounded-xl text-[10px] font-extrabold tracking-wide uppercase font-sans transition-all flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      Withdraw
+                    </button>
+                  </div>
+                </div>
                 
                 {/* Rewards widget */}
                 <div className="bg-white border border-zinc-200 rounded-3xl p-6 shadow-xs relative overflow-hidden space-y-4">
@@ -1060,7 +1272,22 @@ export default function CustomerDashboard({ userProfile }: CustomerDashboardProp
               <h3 className="text-sm font-sans font-bold text-zinc-400 uppercase tracking-widest pl-1">Redeemable Rewards</h3>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <button 
-                  onClick={() => alert("Simulating point redemption code generated. Present standard pass for double appetizers.")}
+                  onClick={() => {
+                    Swal.fire({
+                      title: 'Appetizer Booster Claimed! 🥗',
+                      html: `
+                        <p class="text-xs text-zinc-600">Simulated redemption code compiled successfully.</p>
+                        <div class="mt-3 p-3 bg-zinc-50 border border-zinc-100 rounded-xl">
+                          <p class="text-[10px] font-mono uppercase text-zinc-400">Claims Code</p>
+                          <p class="text-base font-mono font-bold text-[#003E22] tracking-wider">MP-APP-BOOST-89</p>
+                        </div>
+                        <p class="text-[10px] text-zinc-500 mt-2">Present this code on standard handovers to redeem complementary double appetizers.</p>
+                      `,
+                      icon: 'success',
+                      confirmButtonText: 'Done',
+                      confirmButtonColor: '#003E22'
+                    });
+                  }}
                   className="bg-white border border-zinc-200 p-5 rounded-2xl flex justify-between items-center text-left hover:border-brand-green transition-all group"
                 >
                   <div className="space-y-0.5">
@@ -1073,7 +1300,22 @@ export default function CustomerDashboard({ userProfile }: CustomerDashboardProp
                 </button>
 
                 <button 
-                  onClick={() => alert("Voucher claimed. Present standard code to claim premium double Chashu Pork upgrade on Saito Tanaka Shoyu noodles.")}
+                  onClick={() => {
+                    Swal.fire({
+                      title: 'Premium Double Chashu Claimed! 🍜',
+                      html: `
+                        <p class="text-xs text-zinc-600">Simulated redemption voucher compiled successfully.</p>
+                        <div class="mt-3 p-3 bg-zinc-50 border border-zinc-100 rounded-xl">
+                          <p class="text-[10px] font-mono uppercase text-zinc-400">Claims Code</p>
+                          <p class="text-base font-mono font-bold text-[#003E22] tracking-wider">MP-CHASHU-DOUBLE-33</p>
+                        </div>
+                        <p class="text-[10px] text-zinc-500 mt-2">Present this voucher to load premium extra thick chashu pork onto Saito Tanaka ramen claims.</p>
+                      `,
+                      icon: 'success',
+                      confirmButtonText: 'Done',
+                      confirmButtonColor: '#003E22'
+                    });
+                  }}
                   className="bg-white border border-zinc-200 p-5 rounded-2xl flex justify-between items-center text-left hover:border-brand-green transition-all group"
                 >
                   <div className="space-y-0.5">
@@ -1264,7 +1506,10 @@ export default function CustomerDashboard({ userProfile }: CustomerDashboardProp
                 <h3 className="text-xl font-sans font-extrabold text-neutral-900">Checkout Complete!</h3>
                 <p className="text-zinc-400 text-xs font-mono">Reference: <strong className="text-neutral-800">{paymentSuccessRef}</strong></p>
                 <p className="text-[11px] text-zinc-500 leading-normal max-w-xs mx-auto">
-                  10% super administrator commission routed to Platform Ledger. 90% instant pay settlement loaded to Cook balance. deliveries created.
+                  {paymentMethod === 'wallet'
+                    ? "Paid via MealPass Wallet: Dynamic 100% split clearance, super administrator commission and Cook payouts processed."
+                    : "10% super administrator commission routed to Platform Ledger. 90% instant pay settlement loaded to Cook balance. deliveries created."
+                  }
                 </p>
               </div>
             ) : (
@@ -1274,72 +1519,141 @@ export default function CustomerDashboard({ userProfile }: CustomerDashboardProp
                   <p className="text-3xl font-mono font-black text-[#003E22]">${totalCalculatedCost().toFixed(2)}</p>
                 </div>
 
-                <div className="space-y-3.5">
-                  <div className="space-y-1">
-                    <label className="text-[10px] uppercase font-mono tracking-wider text-zinc-400 font-bold block">Cardholder Full Name</label>
-                    <input
-                      type="text"
-                      required
-                      value={cardName}
-                      onChange={(e) => setCardName(e.target.value)}
-                      placeholder="Jane Doe"
-                      className="w-full px-3 py-2 border border-zinc-200 rounded-xl text-xs focus:outline-none focus:border-brand-green"
-                    />
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-[10px] uppercase font-mono tracking-wider text-zinc-400 font-bold block">Card Number</label>
-                    <input
-                      type="text"
-                      required
-                      maxLength={19}
-                      value={cardNumber}
-                      onChange={(e) => setCardNumber(e.target.value)}
-                      placeholder="4000 1234 5678 9010"
-                      className="w-full px-3 py-2 border border-zinc-200 rounded-xl text-xs focus:outline-none focus:border-brand-green"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <label className="text-[10px] uppercase font-mono tracking-wider text-zinc-400 font-bold block">Expiry date</label>
-                      <input
-                        type="text"
-                        required
-                        maxLength={5}
-                        value={cardExpiry}
-                        onChange={(e) => setCardExpiry(e.target.value)}
-                        placeholder="MM/YY"
-                        className="w-full px-3 py-2 border border-zinc-200 rounded-xl text-xs focus:outline-none focus:border-brand-green text-center"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-[10px] uppercase font-mono tracking-wider text-zinc-400 font-bold block">CVV Code</label>
-                      <input
-                        type="password"
-                        required
-                        maxLength={3}
-                        value={cardCvv}
-                        onChange={(e) => setCardCvv(e.target.value)}
-                        placeholder="123"
-                        className="w-full px-3 py-2 border border-zinc-200 rounded-xl text-xs focus:outline-none focus:border-brand-green text-center"
-                      />
-                    </div>
+                {/* Payment Method Selector */}
+                <div className="space-y-1">
+                  <label className="text-[10px] uppercase font-mono tracking-wider text-zinc-400 font-bold block">Select Payment Method</label>
+                  <div className="grid grid-cols-2 gap-2 bg-zinc-100 p-1 rounded-xl">
+                    <button
+                      type="button"
+                      onClick={() => setPaymentMethod('wallet')}
+                      className={`py-2 rounded-lg text-xs font-bold transition-all text-center cursor-pointer ${
+                        paymentMethod === 'wallet'
+                          ? 'bg-[#003E22] text-white shadow-xs'
+                          : 'bg-transparent text-zinc-500 hover:text-zinc-800'
+                      }`}
+                    >
+                      MealPass Wallet
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPaymentMethod('card')}
+                      className={`py-2 rounded-lg text-xs font-bold transition-all text-center cursor-pointer ${
+                        paymentMethod === 'card'
+                          ? 'bg-[#003E22] text-white shadow-xs'
+                          : 'bg-transparent text-zinc-500 hover:text-zinc-800'
+                      }`}
+                    >
+                      Credit Card
+                    </button>
                   </div>
                 </div>
 
+                {paymentMethod === 'wallet' ? (
+                  <div className="space-y-3 pt-1">
+                    {(userProfile.balance || 0) >= totalCalculatedCost() ? (
+                      <div className="p-4 rounded-xl border border-emerald-100 bg-emerald-50/50 space-y-2">
+                        <div className="flex items-center justify-center gap-1.5 text-emerald-600 font-extrabold text-xs">
+                          <Check className="w-4 h-4" /> Secured Wallet Funds Available
+                        </div>
+                        <div className="flex justify-between items-center text-xs text-neutral-600">
+                          <span>Your Balance:</span>
+                          <span className="font-mono font-bold text-neutral-800">${(userProfile.balance || 0).toFixed(2)}</span>
+                        </div>
+                        <div className="flex justify-between items-center text-xs text-neutral-600">
+                          <span>Total Payment:</span>
+                          <span className="font-mono font-bold text-emerald-700">-${totalCalculatedCost().toFixed(2)}</span>
+                        </div>
+                        <div className="border-t border-emerald-100/50 pt-2 flex justify-between items-center text-xs font-bold text-neutral-800">
+                          <span>New Balance:</span>
+                          <span className="font-mono">${((userProfile.balance || 0) - totalCalculatedCost()).toFixed(2)}</span>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="p-4 rounded-xl border border-rose-100 bg-rose-50/50 space-y-3 text-center">
+                        <div className="text-rose-600 font-extrabold text-xs">
+                          ⚠️ Insufficient Wallet Funds
+                        </div>
+                        <p className="text-[10px] text-rose-500 leading-normal">
+                          Your current balance is ${(userProfile.balance || 0).toFixed(2)}. You need another $${(totalCalculatedCost() - (userProfile.balance || 0)).toFixed(2)} to complete this checkout.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={handleWalletDeposit}
+                          className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold transition-all inline-flex items-center gap-1 cursor-pointer mx-auto"
+                        >
+                          <Wallet className="w-3.5 h-3.5" /> Deposit Funds Immediately
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-3.5 pt-1">
+                    <div className="space-y-1">
+                      <label className="text-[10px] uppercase font-mono tracking-wider text-zinc-400 font-bold block">Cardholder Full Name</label>
+                      <input
+                        type="text"
+                        required
+                        value={cardName}
+                        onChange={(e) => setCardName(e.target.value)}
+                        placeholder="Jane Doe"
+                        className="w-full px-3 py-2 border border-zinc-200 rounded-xl text-xs focus:outline-none focus:border-brand-green"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[10px] uppercase font-mono tracking-wider text-zinc-400 font-bold block">Card Number</label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={19}
+                        value={cardNumber}
+                        onChange={(e) => setCardNumber(e.target.value)}
+                        placeholder="4000 1234 5678 9010"
+                        className="w-full px-3 py-2 border border-zinc-200 rounded-xl text-xs focus:outline-none focus:border-brand-green"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <label className="text-[10px] uppercase font-mono tracking-wider text-zinc-400 font-bold block">Expiry date</label>
+                        <input
+                          type="text"
+                          required
+                          maxLength={5}
+                          value={cardExpiry}
+                          onChange={(e) => setCardExpiry(e.target.value)}
+                          placeholder="MM/YY"
+                          className="w-full px-3 py-2 border border-[#222222] rounded-xl text-xs focus:outline-none focus:border-brand-green text-center"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[10px] uppercase font-mono tracking-wider text-zinc-400 font-bold block">CVV Code</label>
+                        <input
+                          type="password"
+                          required
+                          maxLength={3}
+                          value={cardCvv}
+                          onChange={(e) => setCardCvv(e.target.value)}
+                          placeholder="123"
+                          className="w-full px-3 py-2 border border-zinc-200 rounded-xl text-xs focus:outline-none focus:border-brand-green text-center"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 <button
                   type="submit"
-                  disabled={checkoutProcessing}
-                  className="w-full mt-6 py-3 bg-[#42CA29] hover:bg-[#38b022] text-white font-sans font-extrabold text-xs rounded-xl shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  disabled={checkoutProcessing || (paymentMethod === 'wallet' && (userProfile.balance || 0) < totalCalculatedCost())}
+                  className="w-full mt-6 py-3 bg-[#42CA29] hover:bg-[#38b022] text-white font-sans font-extrabold text-xs rounded-xl shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:bg-zinc-300 disabled:cursor-not-allowed"
                 >
                   {checkoutProcessing ? (
                     <>
                       <RefreshCw className="w-4 h-4 animate-spin text-white" />
-                      Authorizing Paystack split SDK...
+                      {paymentMethod === 'wallet' ? "Verifying and deducting wallet..." : "Authorizing Paystack split SDK..."}
                     </>
                   ) : (
-                    `Pay $${totalCalculatedCost().toFixed(2)}`
+                    paymentMethod === 'wallet' ? `Pay with Wallet ($${totalCalculatedCost().toFixed(2)})` : `Authorize payment reference ($${totalCalculatedCost().toFixed(2)})`
                   )}
                 </button>
               </form>

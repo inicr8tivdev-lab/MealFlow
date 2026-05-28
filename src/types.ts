@@ -62,6 +62,8 @@ export interface Subscription {
   status: 'active' | 'completed' | 'cancelled';
   paymentReference: string;
   qrCodeData: string;
+  mealsRemaining?: number;
+  totalMeals?: number;
   createdAt: string;
 }
 
