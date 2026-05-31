@@ -58,6 +58,9 @@ export default function CustomerDashboard({ userProfile }: CustomerDashboardProp
   // Navigation tabs from mockup: 'home' | 'subscriptions' | 'browse'
   const [activeNavBarTab, setActiveNavBarTab] = useState<'home' | 'subscriptions' | 'browse'>('home');
   
+  // Selected restaurant view for customer home page
+  const [selectedRestaurantId, setSelectedRestaurantId] = useState<string | null>(null);
+
   // Menu Category tabs from mockup: 'meals' | 'sides' | 'drinks'
   const [activeMenuTab, setActiveMenuTab] = useState<'meals' | 'sides' | 'drinks'>('meals');
 
@@ -600,6 +603,12 @@ export default function CustomerDashboard({ userProfile }: CustomerDashboardProp
   return (
     <div className="bg-[#FAFBF9] min-h-screen text-neutral-800 font-sans antialiased flex flex-col justify-between selection:bg-[#003B21] selection:text-white">
       
+      {/* 🍊 NOW DELIVERING ACROSS EKITI Ticker Ribbon exactly from the Visily mockup */}
+      <div className="bg-[#F97316] text-white text-center py-2 px-4 text-[10px] sm:text-xs font-bold font-sans tracking-widest flex items-center justify-center gap-1.5 shadow-xs select-none">
+        <span>🍊</span>
+        <span>NOW DELIVERING ACROSS EKITI: ADO, IKERE, AND ABUAD ENVIRONS!</span>
+      </div>
+
       {/* ========================================================== */}
       {/* NAVBAR HEADER exactly as styled on the Visily prototype mockup */}
       {/* ========================================================== */}
@@ -611,9 +620,12 @@ export default function CustomerDashboard({ userProfile }: CustomerDashboardProp
             {/* Nav items */}
             <nav className="flex items-center gap-7 text-[13.5px] font-sans font-bold text-neutral-500">
               <button 
-                onClick={() => setActiveNavBarTab('home')}
+                onClick={() => {
+                  setActiveNavBarTab('home');
+                  setSelectedRestaurantId(null);
+                }}
                 className={`transition-colors py-2 flex items-center gap-1.5 cursor-pointer ${
-                  activeNavBarTab === 'home' ? 'text-zinc-900 border-b-2 border-[#003B21] text-[#003B21] font-black' : 'hover:text-neutral-800'
+                  activeNavBarTab === 'home' && selectedRestaurantId === null ? 'text-zinc-900 border-b-2 border-[#003B21] text-[#003B21] font-black' : 'hover:text-neutral-800'
                 }`}
               >
                 Home
@@ -644,7 +656,10 @@ export default function CustomerDashboard({ userProfile }: CustomerDashboardProp
           </div>
 
           {/* Center Brand Logo **MealFlow** */}
-          <div className="absolute left-1/2 -translate-x-1/2 flex items-center gap-1.5 select-none cursor-pointer" onClick={() => setActiveNavBarTab('home')}>
+          <div className="absolute left-1/2 -translate-x-1/2 flex items-center gap-1.5 select-none cursor-pointer" onClick={() => {
+            setActiveNavBarTab('home');
+            setSelectedRestaurantId(null);
+          }}>
             {/* Green prong visual logo */}
             <div className="w-8 h-8 rounded-full bg-linear-to-br from-emerald-500 to-[#003B21] flex items-center justify-center shadow-md">
               <svg className="w-4 h-4 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
@@ -757,6 +772,7 @@ export default function CustomerDashboard({ userProfile }: CustomerDashboardProp
         {/* VIEW 1: RESTAURANT HOMEPAGE (default view) */}
         {activeNavBarTab === 'home' && (
           <div className="w-full">
+            {/* TEST EDIT WORKED */}
             
             {/* HERO RESTAURANT BANNER BACKGROUND */}
             <section className="relative w-full h-[320px] bg-neutral-950 overflow-hidden select-none">
