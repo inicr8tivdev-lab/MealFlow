@@ -17,7 +17,7 @@ import {
   deleteDoc,
   setDoc,
   getDocs
-} from '../firebase';
+} from '../supabase';
 import { MenuItem, Subscription, Delivery, UserProfile } from '../types';
 import Swal from 'sweetalert2';
 import { 

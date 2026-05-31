@@ -13,7 +13,7 @@ import {
   onSnapshot, 
   doc, 
   updateDoc 
-} from '../firebase';
+} from '../supabase';
 import { Subscription, UserProfile } from '../types';
 import { 
   ShieldAlert, 
